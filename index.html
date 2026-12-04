@@ -3,52 +3,194 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mild Medium Spicy Swim Generator</title>
+    <title>Mild · Medium · Spicy Swim Workout Generator</title>
     <link rel="stylesheet" href="style.css">
-    <!-- Load jsPDF from CDN -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 </head>
-<body>
-    <div class="container">
-        <h1>🔥 Swim Workout Generator 🔥</h1>
-        
-        <div class="section">
-            <h2>1. Choose Your Spice Level</h2>
-            <div class="button-group" id="intensity-group">
-                <button class="btn option-btn" data-value="mild" onclick="selectOption('intensity', 'mild')">Mild 🌶️<br><small>Just Freestyle</small></button>
-                <button class="btn option-btn" data-value="medium" onclick="selectOption('intensity', 'medium')">Medium 🌶️🌶️<br><small>Drills & Strokes</small></button>
-                <button class="btn option-btn" data-value="spicy" onclick="selectOption('intensity', 'spicy')">Spicy 🌶️🌶️🌶️<br><small>Crazy Stuff</small></button>
+<body data-spice="medium">
+    <!-- Sticky Pool Deck Mode Header (Hidden until Deck Mode is active) -->
+    <div id="deck-topbar" class="deck-topbar hidden" role="region" aria-label="Pool Deck Mode Controls">
+        <div class="deck-topbar-inner">
+            <button type="button" id="exit-deck-btn" class="deck-exit-btn">← Exit Deck Mode</button>
+            <div class="deck-topbar-meta">
+                <span id="deck-dist-readout" class="deck-pill"></span>
+                <span id="deck-progress-readout" class="deck-pill"></span>
+                <span id="wake-badge" class="deck-pill wake-pill hidden">Screen Awake</span>
             </div>
-        </div>
-
-        <div class="section">
-            <h2>2. How much time do you have?</h2>
-            <div class="button-group" id="distance-group">
-                <button class="btn option-btn" data-value="1500" onclick="selectOption('distance', '1500')">In-n-Out<br><small>~1500 yds</small></button>
-                <button class="btn option-btn" data-value="3000" onclick="selectOption('distance', '3000')">I have an hour<br><small>~3000 yds</small></button>
-                <button class="btn option-btn" data-value="4000" onclick="selectOption('distance', '4000')">I have no life<br><small>4000+ yds</small></button>
-            </div>
-        </div>
-
-        <div class="section">
-            <h2>3. Enter a "base pace" 100 free time</h2>
-            <p class="subtitle">To calculate intervals (Format: MM:SS, e.g., 1:30)</p>
-            <input type="text" id="base-time" placeholder="1:30" pattern="[0-9]*:[0-9]*" enterkeyhint="go">
-        </div>
-
-        <button class="btn generate-btn" onclick="generateWorkout()">Generate Workout</button>
-
-        <div id="workout-display" class="hidden">
-            <hr>
-            <div id="workout-content">
-                <!-- Workout text will appear here -->
-            </div>
-            <div class="stats" id="workout-stats"></div>
-            
-            <button class="btn pdf-btn" onclick="downloadPDF()">Save to PDF</button>
         </div>
     </div>
+
+    <div class="app-shell">
+        <header class="app-header" id="app-header">
+            <div class="brand">
+                <h1>Swim Workout Generator</h1>
+                <p class="tagline">Procedural pool practices built to your pace, distance, and gear bag.</p>
+            </div>
+            <div class="unit-toggle" role="group" aria-label="Distance units">
+                <button type="button" id="unit-yd" class="unit-btn active" data-unit="yd" aria-pressed="true">Yards</button>
+                <button type="button" id="unit-m" class="unit-btn" data-unit="m" aria-pressed="false">Meters</button>
+            </div>
+        </header>
+
+        <main class="workspace">
+            <!-- Controls Card -->
+            <section class="panel controls-panel" id="controls-panel" aria-label="Workout settings">
+                <!-- 1. Spice Level -->
+                <div class="control-block">
+                    <div class="control-header">
+                        <h2>1. Spice Level</h2>
+                    </div>
+                    <div class="spice-grid" id="intensity-group" role="group" aria-label="Spice level">
+                        <button type="button" class="option-card" data-value="mild" aria-pressed="false">
+                            <span class="option-title">Mild <span aria-hidden="true">🌶️</span></span>
+                            <span class="option-sub">Freestyle &amp; aerobic groove</span>
+                        </button>
+                        <button type="button" class="option-card selected" data-value="medium" aria-pressed="true">
+                            <span class="option-title">Medium <span aria-hidden="true">🌶️🌶️</span></span>
+                            <span class="option-sub">Drills, IM &amp; stroke mix</span>
+                        </button>
+                        <button type="button" class="option-card" data-value="spicy" aria-pressed="false">
+                            <span class="option-title">Spicy <span aria-hidden="true">🌶️🌶️🌶️</span></span>
+                            <span class="option-sub">Threshold, USRPT &amp; grit</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Distance Slider -->
+                <div class="control-block">
+                    <div class="control-header distance-header">
+                        <h2>2. Target Practice Volume</h2>
+                        <span id="distance-mood" class="mood-pill">I have an hour</span>
+                    </div>
+
+                    <div class="slider-readout" aria-live="polite">
+                        <span id="distance-value" class="big-number">3,000 yds</span>
+                        <span id="time-estimate" class="time-pill">~56 min</span>
+                    </div>
+
+                    <div class="slider-wrap">
+                        <input
+                            type="range"
+                            id="distance-slider"
+                            min="1000"
+                            max="6000"
+                            step="500"
+                            value="3000"
+                            aria-label="Target practice distance"
+                        >
+                        <div class="slider-ticks" aria-hidden="true">
+                            <span>1k</span>
+                            <span>2k</span>
+                            <span>3k</span>
+                            <span>4k</span>
+                            <span>5k</span>
+                            <span>6k</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Base Pace -->
+                <div class="control-block">
+                    <div class="control-header">
+                        <h2>3. Base 100 Free Swim Time</h2>
+                        <button type="button" id="pace-clear" class="text-link-btn">Use rest intervals instead</button>
+                    </div>
+                    <p class="help-text">Enter your steady 100 freestyle swim time (MM:SS) to build personalized send-off intervals.</p>
+
+                    <div class="pace-stepper">
+                        <button type="button" id="pace-minus" class="stepper-btn" aria-label="Decrease pace by 5 seconds">−5s</button>
+                        <input
+                            type="text"
+                            id="base-time"
+                            value="1:30"
+                            placeholder="Rest only"
+                            inputmode="numeric"
+                            enterkeyhint="go"
+                            aria-label="Base 100 freestyle pace in minutes and seconds"
+                        >
+                        <button type="button" id="pace-plus" class="stepper-btn" aria-label="Increase pace by 5 seconds">+5s</button>
+                    </div>
+                    <p id="pace-error" class="error-text hidden" role="alert"></p>
+                </div>
+
+                <!-- 4. Focus -->
+                <div class="control-block">
+                    <div class="control-header">
+                        <h2>4. Session Focus</h2>
+                    </div>
+                    <div class="chip-group" id="focus-group" role="group" aria-label="Session focus">
+                        <button type="button" class="chip selected" data-focus="balanced" aria-pressed="true">Balanced</button>
+                        <button type="button" class="chip" data-focus="endurance" aria-pressed="false">Endurance</button>
+                        <button type="button" class="chip" data-focus="speed" aria-pressed="false">Speed &amp; Power</button>
+                        <button type="button" class="chip" data-focus="technique" aria-pressed="false">Technique / IM</button>
+                        <button type="button" class="chip" data-focus="openwater" aria-pressed="false">Open Water</button>
+                    </div>
+                </div>
+
+                <!-- 5. Gear Bag -->
+                <div class="control-block">
+                    <div class="control-header">
+                        <h2>5. In Your Gear Bag</h2>
+                    </div>
+                    <div class="chip-group" id="gear-group" role="group" aria-label="Available swim gear">
+                        <button type="button" class="chip gear-chip selected" data-gear="buoy" aria-pressed="true">Pull Buoy</button>
+                        <button type="button" class="chip gear-chip selected" data-gear="paddles" aria-pressed="true">Paddles</button>
+                        <button type="button" class="chip gear-chip selected" data-gear="fins" aria-pressed="true">Fins</button>
+                        <button type="button" class="chip gear-chip selected" data-gear="board" aria-pressed="true">Kickboard</button>
+                    </div>
+                </div>
+
+                <button type="button" id="generate-btn" class="primary-cta">Generate Practice</button>
+            </section>
+
+            <!-- Workout Output Panel -->
+            <section class="panel workout-panel hidden" id="workout-display" aria-label="Generated swim workout">
+                <div class="workout-top">
+                    <div class="workout-title-block">
+                        <div class="badge-row" id="workout-badges">
+                            <span id="spice-badge" class="meta-badge">MEDIUM</span>
+                            <span id="focus-badge" class="meta-badge secondary">Balanced</span>
+                            <span id="progress-pill" class="meta-badge progress-badge">0 / 0 done</span>
+                        </div>
+                        <div class="summary-numbers">
+                            <span id="total-dist-badge" class="summary-main">3,000 yds</span>
+                            <span class="summary-dot" aria-hidden="true">·</span>
+                            <span id="est-time-badge" class="summary-sub">~56 min</span>
+                            <span class="summary-dot" aria-hidden="true">·</span>
+                            <span id="pace-summary-badge" class="summary-sub">Base 1:30</span>
+                        </div>
+                    </div>
+
+                    <div class="action-bar">
+                        <button type="button" id="deck-mode-btn" class="action-btn deck-btn" title="Large high-contrast view that keeps your screen awake">
+                            Pool Deck Mode
+                        </button>
+                        <button type="button" id="copy-btn" class="action-btn">Copy Text</button>
+                        <button type="button" id="pdf-btn" class="action-btn pdf-action">Deck PDF</button>
+                    </div>
+                </div>
+
+                <!-- Effort Breakdown Bar -->
+                <div class="breakdown-wrap" aria-label="Workout volume breakdown">
+                    <div id="breakdown-bar" class="breakdown-bar"></div>
+                    <div id="breakdown-legend" class="breakdown-legend"></div>
+                </div>
+
+                <p class="tap-hint">Tap any set line to check it off, or hit <strong>Reroll</strong> on any block to swap just that piece.</p>
+
+                <!-- 4 Structured Section Cards -->
+                <div id="workout-sections" class="workout-sections"></div>
+
+                <!-- Footer Quote -->
+                <blockquote id="workout-quote" class="quote-card"></blockquote>
+            </section>
+        </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="script.js"></script>
 </body>

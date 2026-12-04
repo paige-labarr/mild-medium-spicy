@@ -1,324 +1,1654 @@
-let selectedIntensity = null;
-let selectedDistance = null;
-let currentWorkoutText = "";
+/* =========================================================
+   State, Persistence & Defaults
+   ========================================================= */
+const STORAGE_KEY = "swimGenPrefs_v2";
 
-function selectOption(type, value) {
-    if (type === 'intensity') {
-        selectedIntensity = value;
-        document.querySelectorAll('#intensity-group .btn').forEach(btn => btn.classList.remove('selected'));
-        document.querySelector(`button[data-value="${value}"]`).classList.add('selected');
-    } else if (type === 'distance') {
-        selectedDistance = value;
-        document.querySelectorAll('#distance-group .btn').forEach(btn => btn.classList.remove('selected'));
-        document.querySelector(`button[data-value="${value}"]`).classList.add('selected');
-    }
-}
-
-function parseTime(timeStr) {
-    if (!timeStr) return null;
-    const parts = timeStr.split(':');
-    if (parts.length !== 2) return null;
-    return parseInt(parts[0]) * 60 + parseInt(parts[1]);
-}
-
-function formatTime(seconds) {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function getInterval(baseSeconds, distance, intensityModifier) {
-    if (!baseSeconds) return "Rest: 15s";
-    
-    // Calculate estimated time for this distance based on 100 pace
-    const multiplier = distance / 100;
-    let totalSeconds = baseSeconds * multiplier;
-    
-    // Add buffer based on intensity (Easy = +15s/100, Fast = +5s/100)
-    totalSeconds += (intensityModifier * multiplier);
-    
-    // Round up to nearest 5 seconds for a clean interval
-    totalSeconds = Math.ceil(totalSeconds / 5) * 5;
-    
-    return `@ ${formatTime(totalSeconds)}`;
-}
-
-const workoutLibrary = {
-    mild: {
-        warmup: [
-            { text: "300 Swim Choice", dist: 300 },
-            { text: "400 (Swim/Kick/Swim/Pull)", dist: 400 },
-            { text: "200 Swim, 200 Pull", dist: 400 },
-            { text: "500 Continuous Swim", dist: 500 },
-            { text: "3 x 100 Swim, 3 x 50 Kick", dist: 450 },
-            { text: "200 Swim, 100 Kick, 200 Pull", dist: 500 },
-            { text: "400 Swim (Breath 3/5 by 50)", dist: 400 },
-            { text: "300 Pull, 200 Swim", dist: 500 },
-            { text: "6 x 50 Swim (Descend 1-3)", dist: 300 }
-        ],
-        main: {
-            1500: [
-                { generate: (base) => `4 x 200 Free ${getInterval(base, 200, 15)}\n4 x 100 Free ${getInterval(base, 100, 10)}`, dist: 1200 },
-                { generate: (base) => `2 x [300 Free ${getInterval(base, 300, 20)} \n     3 x 100 Free ${getInterval(base, 100, 15)}]`, dist: 1200 },
-                { generate: (base) => `10 x 100 Free ${getInterval(base, 100, 15)} (Consistent Pace)`, dist: 1000 },
-                { generate: (base) => `3 x 400 Free ${getInterval(base, 400, 20)}`, dist: 1200 },
-                { generate: (base) => `12 x 100 Free ${getInterval(base, 100, 15)}`, dist: 1200 },
-                { generate: (base) => `Pyramid: 100, 200, 300, 200, 100 Free (Rest 15s)`, dist: 900 },
-                { generate: (base) => `6 x 200 Free ${getInterval(base, 200, 20)}`, dist: 1200 },
-                { generate: (base) => `500 Free, 400 Free, 300 Free (Rest 30s)`, dist: 1200 },
-                { generate: (base) => `2 x [4 x 150 Free ${getInterval(base, 150, 15)}]`, dist: 1200 }
-            ],
-            3000: [
-                { generate: (base) => `5 x 400 Free ${getInterval(base, 400, 20)} (Descend 1-5)`, dist: 2000 },
-                { generate: (base) => `3 x [200 Free ${getInterval(base, 200, 15)} \n     200 Pull ${getInterval(base, 200, 15)} \n     200 Free ${getInterval(base, 200, 10)}]`, dist: 1800 },
-                { generate: (base) => `800 Free (Cruise)\n6 x 100 Free ${getInterval(base, 100, 10)}\n600 Pull`, dist: 2000 },
-                { generate: (base) => `30 x 100 Free ${getInterval(base, 100, 15)}`, dist: 3000 },
-                { generate: (base) => `15 x 200 Free ${getInterval(base, 200, 20)}`, dist: 3000 },
-                { generate: (base) => `3 x 800 Free ${getInterval(base, 800, 30)}`, dist: 2400 },
-                { generate: (base) => `6 x 500 Free ${getInterval(base, 500, 25)}`, dist: 3000 },
-                { generate: (base) => `5 x 400 Free ${getInterval(base, 400, 20)}\n5 x 200 Free ${getInterval(base, 200, 15)}`, dist: 3000 },
-                { generate: (base) => `Ladder: 200, 400, 600, 800, 600, 400 Free (Rest 20s)`, dist: 3000 }
-            ],
-            4000: [
-                { generate: (base) => `4 x 800 Free ${getInterval(base, 800, 30)} (Negative Split)`, dist: 3200 },
-                { generate: (base) => `10 x 300 Free ${getInterval(base, 300, 20)} (Hold Best Average)`, dist: 3000 },
-                { generate: (base) => `1000 Free Warmup\n20 x 100 Free ${getInterval(base, 100, 15)}`, dist: 3000 },
-                { generate: (base) => `40 x 100 Free ${getInterval(base, 100, 15)}`, dist: 4000 },
-                { generate: (base) => `2 x 1650 Free (Rest 1:00)`, dist: 3300 },
-                { generate: (base) => `5 x 800 Free ${getInterval(base, 800, 30)}`, dist: 4000 },
-                { generate: (base) => `20 x 200 Free ${getInterval(base, 200, 20)}`, dist: 4000 },
-                { generate: (base) => `8 x 500 Free ${getInterval(base, 500, 25)}`, dist: 4000 },
-                { generate: (base) => `4 x 1000 Free (Rest 45s)`, dist: 4000 }
-            ]
-        }
-    },
-    medium: {
-        warmup: [
-            { text: "400 Mix (50 Swim/50 Drill)", dist: 400 },
-            { text: "200 Swim, 200 Kick, 200 Pull", dist: 600 },
-            { text: "3 x 150 (50 Free/50 Back/50 Free)", dist: 450 },
-            { text: "400 IM Order (Drill/Swim)", dist: 400 },
-            { text: "6 x 75 (Kick/Drill/Swim)", dist: 450 },
-            { text: "500 (100 Free/100 Non-Free)", dist: 500 },
-            { text: "300 Swim, 300 Pull, 300 Kick", dist: 900 },
-            { text: "8 x 50 Choice Drill", dist: 400 },
-            { text: "200 Free, 200 Back, 200 Breast (Drill)", dist: 600 }
-        ],
-        main: {
-            1500: [
-                { generate: (base) => `8 x 50 Drill/Swim ${getInterval(base, 50, 20)}\n8 x 75 IM Order (Fly/Back/Breast) ${getInterval(base, 75, 20)}`, dist: 1000 },
-                { generate: (base) => `4 x 100 IM ${getInterval(base, 100, 20)}\n4 x 100 Free (Breath 3/5/7/3 by 25) ${getInterval(base, 100, 15)}`, dist: 800 },
-                { generate: (base) => `12 x 75 (25 Fly/25 Free/25 Back) ${getInterval(base, 75, 20)}`, dist: 900 },
-                { generate: (base) => `10 x 100 IM (Rest 20s)`, dist: 1000 },
-                { generate: (base) => `6 x 200 (100 Free/100 Back) (Rest 20s)`, dist: 1200 },
-                { generate: (base) => `3 x [4 x 100 (1 Fly, 1 Back, 1 Breast, 1 Free)] (Rest 20s)`, dist: 1200 },
-                { generate: (base) => `20 x 50 Stroke (Drill/Swim) (Rest 15s)`, dist: 1000 },
-                { generate: (base) => `5 x 200 IM (Rest 30s)`, dist: 1000 },
-                { generate: (base) => `400 IM, 400 Free, 400 IM (Rest 45s)`, dist: 1200 }
-            ],
-            3000: [
-                { generate: (base) => `6 x 200 IM ${getInterval(base, 200, 25)} (Drill/Swim by 25)\n8 x 100 Backstroke ${getInterval(base, 100, 20)}`, dist: 2000 },
-                { generate: (base) => `4 x [150 Free ${getInterval(base, 150, 10)} \n     100 Stroke ${getInterval(base, 100, 20)} \n     50 Fast ${getInterval(base, 50, 10)}]`, dist: 1200 },
-                { generate: (base) => `Pyramid: 100 Fly, 200 Back, 300 Breast, 400 Free, 300 Breast, 200 Back, 100 Fly (Rest 20s between)`, dist: 1600 },
-                { generate: (base) => `12 x 200 IM (Rest 30s)`, dist: 2400 },
-                { generate: (base) => `6 x 400 IM (Alternating Drill/Swim) (Rest 40s)`, dist: 2400 },
-                { generate: (base) => `30 x 100 Stroke (10 Fly, 10 Back, 10 Breast) (Rest 20s)`, dist: 3000 },
-                { generate: (base) => `5 x [200 IM, 200 Free, 200 Stroke] (Rest 30s)`, dist: 3000 },
-                { generate: (base) => `1500 Mix (500 Free, 500 Pull, 500 IM) x 2`, dist: 3000 },
-                { generate: (base) => `8 x 300 (50 Fly/100 Back/100 Breast/50 Free) (Rest 30s)`, dist: 2400 }
-            ],
-            4000: [
-                { generate: (base) => `10 x 200 IM ${getInterval(base, 200, 30)} (Alternating Fast/Easy)`, dist: 2000 },
-                { generate: (base) => `5 x [400 IM ${getInterval(base, 400, 40)} \n     200 Free Fast ${getInterval(base, 200, 10)}]`, dist: 3000 },
-                { generate: (base) => `16 x 100 Stroke (4 Fly, 4 Back, 4 Breast, 4 Free) ${getInterval(base, 100, 25)}\n8 x 200 Pull`, dist: 3200 },
-                { generate: (base) => `20 x 200 IM (Rest 30s)`, dist: 4000 },
-                { generate: (base) => `4 x 800 (Alternating Free/IM) (Rest 45s)`, dist: 3200 },
-                { generate: (base) => `10 x 400 (Alternating IM/Free) (Rest 40s)`, dist: 4000 },
-                { generate: (base) => `30 x 100 (5 Fly, 5 Back, 5 Breast, 15 Free) (Rest 20s)`, dist: 3000 },
-                { generate: (base) => `4 x [500 Free, 400 IM, 100 Easy]`, dist: 4000 },
-                { generate: (base) => `16 x 200 Stroke (4 of each) (Rest 30s)`, dist: 3200 }
-            ]
-        }
-    },
-    spicy: {
-        warmup: [
-            { text: "600 (200 Swim/200 Kick/200 Drill)", dist: 600 },
-            { text: "400 Choice + 4x25 Underwater Sprints", dist: 500 },
-            { text: "10 min Vertical Kicking & Sculling", dist: 0 },
-            { text: "1000 Mix (Swim/Kick/Pull/Drill/Scull)", dist: 1000 },
-            { text: "800 (200 Swim, 200 IM, 200 Kick, 200 Pull)", dist: 800 },
-            { text: "3 x 300 (100 Swim/100 Kick/100 IM)", dist: 900 },
-            { text: "15 min Vertical Kick + Swim", dist: 0 },
-            { text: "6 x 150 (50 Fly/50 Back/50 Breast)", dist: 900 },
-            { text: "400 IM + 4 x 50 UW Kick", dist: 600 }
-        ],
-        main: {
-            1500: [
-                { generate: (base) => `20 x 50 Best Stroke Sprints ${getInterval(base, 50, 30)} (All Out!)`, dist: 1000 },
-                { generate: (base) => `10 x 100 Hypoxic (Breath 3/5/7/9 by 25) ${getInterval(base, 100, 15)}`, dist: 1000 },
-                { generate: (base) => `Broken Mile: 1650 broken into 11 x 150s ${getInterval(base, 150, 5)} (Threshold Pace)`, dist: 1650 },
-                { generate: (base) => `15 x 100 Fly (Rest 20s)`, dist: 1500 },
-                { generate: (base) => `3 x 400 IM (Rest 45s)`, dist: 1200 },
-                { generate: (base) => `30 x 50 @ :40 (Best Stroke)`, dist: 1500 },
-                { generate: (base) => `6 x 250 (50 Fly/50 Back/50 Breast/100 Free) (Rest 30s)`, dist: 1500 },
-                { generate: (base) => `10 x 150 (50 Fly/50 Back/50 Breast) (Rest 20s)`, dist: 1500 },
-                { generate: (base) => `1500 for time`, dist: 1500 }
-            ],
-            3000: [
-                { generate: (base) => `30 x 100 Best Average ${getInterval(base, 100, 10)} (The 'Hundo' Set)`, dist: 3000 },
-                { generate: (base) => `10 x [50 Fly Fast ${getInterval(base, 50, 10)} \n      100 Free Easy ${getInterval(base, 100, 30)} \n      50 Free Sprint ${getInterval(base, 50, 5)}]`, dist: 2000 },
-                { generate: (base) => `USRPT Set: 40 x 50 Race Pace (Target: 200 Pace) @ 20s Rest. Stop if you miss target twice.`, dist: 2000 },
-                { generate: (base) => `10 x 300 Fly (Rest 30s)`, dist: 3000 },
-                { generate: (base) => `30 x 100 IM @ 1:30 (or fast interval)`, dist: 3000 },
-                { generate: (base) => `3 x 1000 (IM/Free/Pull) (Rest 1:00)`, dist: 3000 },
-                { generate: (base) => `12 x 250 (IM order) (Rest 30s)`, dist: 3000 },
-                { generate: (base) => `60 x 50 (20 Fly, 20 Back, 20 Breast) @ :50`, dist: 3000 },
-                { generate: (base) => `100 x 25 Underwater Kick @ :40`, dist: 2500 }
-            ],
-            4000: [
-                { generate: (base) => `The 'Animal' Set: \n4 x 100 Fly ${getInterval(base, 100, 20)}\n4 x 200 Back ${getInterval(base, 200, 20)}\n4 x 300 Breast ${getInterval(base, 300, 20)}\n4 x 400 Free ${getInterval(base, 400, 15)}`, dist: 4000 },
-                { generate: (base) => `100 x 25 @ :30 (Every 4th one underwater)`, dist: 2500 },
-                { generate: (base) => `10 x 400 IM ${getInterval(base, 400, 45)} (Descend 1-5, 6-10)`, dist: 4000 },
-                { generate: (base) => `40 x 100 IM (Rest 15s)`, dist: 4000 },
-                { generate: (base) => `10 x 400 IM Fast (Rest 1:00)`, dist: 4000 },
-                { generate: (base) => `20 x 200 Fly (Rest 30s)`, dist: 4000 },
-                { generate: (base) => `4 x 1000 (IM/Free/Pull/Kick) (Rest 1:00)`, dist: 4000 },
-                { generate: (base) => `80 x 50 Best Stroke @ :50`, dist: 4000 },
-                { generate: (base) => `160 x 25 @ :30`, dist: 4000 }
-            ]
-        }
+const state = {
+    spice: "medium",
+    targetDistance: 3000,
+    baseTimeStr: "1:30",
+    unit: "yd", // "yd" | "m"
+    focus: "balanced", // balanced | endurance | speed | technique | openwater
+    gear: {
+        buoy: true,
+        paddles: true,
+        fins: true,
+        board: true
     }
 };
 
-function generateWorkout() {
-    if (!selectedIntensity || !selectedDistance) {
-        alert("Please select both a Spice Level and a Distance!");
-        return;
+let currentWorkout = null;
+let wakeLockSentinel = null;
+let isDeckMode = false;
+
+const QUOTES = [
+    "\"The water is your friend... share the same spirit as the water, and it will help you move.\" — Alexander Popov",
+    "\"Don't count the laps. Make the laps count.\" — Anonymous",
+    "\"I try to make the good days great and take something positive from the days I'm not feeling good.\" — Katie Ledecky",
+    "\"I don't worry about the end result. I worry about the process.\" — Caeleb Dressel",
+    "\"We are what we repeatedly do. Excellence, then, is not an act, but a habit.\" — Aristotle",
+    "\"Just keep swimming.\" — Dory",
+    "\"Don't watch the clock; do what it does. Keep going.\" — Sam Levenson",
+    "\"I'm not superstitious, but I am a little stitious.\" — Michael Scott",
+    "\"Have fun, because that's what life is all about.\" — Ryan Lochte",
+    "\"Success isn't final, failure isn't fatal, it's the courage to continue that counts.\" — Winston Churchill",
+    "\"Smooth is fast. Fast is smooth.\" — Coaching Axiom",
+    "\"You never regret a swim once you're out of the pool.\" — Every Swimmer Ever"
+];
+
+/* =========================================================
+   Time, Pace Zones & Formatting Helpers
+   ========================================================= */
+function unitLabel(plural = true) {
+    if (state.unit === "m") return "m";
+    return plural ? "yds" : "yd";
+}
+
+function formatDistance(val) {
+    return `${val.toLocaleString()} ${unitLabel(true)}`;
+}
+
+function parseTime(str) {
+    const clean = (str || "").trim();
+    if (!clean) return { valid: true, seconds: null };
+
+    if (/^\d{1,2}:\d{2}$/.test(clean)) {
+        const [m, s] = clean.split(":").map(Number);
+        if (s >= 60) return { valid: false, seconds: null };
+        const total = m * 60 + s;
+        if (total < 40 || total > 300) return { valid: false, seconds: null };
+        return { valid: true, seconds: total };
     }
 
-    const timeInput = document.getElementById('base-time').value;
-    const baseSeconds = parseTime(timeInput);
-    
-    if (timeInput && !baseSeconds) {
-        alert("Please enter time in MM:SS format (e.g., 1:30)");
-        return;
+    // Also allow pure seconds like "90"
+    if (/^\d{2,3}$/.test(clean)) {
+        const total = Number(clean);
+        if (total >= 40 && total <= 300) return { valid: true, seconds: total };
     }
 
-    // 1. Select Warmup
-    const warmups = workoutLibrary[selectedIntensity].warmup;
-    const selectedWarmupObj = warmups[Math.floor(Math.random() * warmups.length)];
-    
-    // 2. Select Main Set
-    const mainSets = workoutLibrary[selectedIntensity].main[selectedDistance];
-    const selectedMainSetObj = mainSets[Math.floor(Math.random() * mainSets.length)];
-    
-    const selectedWarmupText = selectedWarmupObj.text;
-    const selectedMainSetText = selectedMainSetObj.generate(baseSeconds);
+    return { valid: false, seconds: null };
+}
 
-    // 3. Calculate Cool Down based on remaining yardage
-    let coolDownText = "200 Easy Choice";
-    let coolDownDist = 200;
-    if (selectedDistance == 4000) { coolDownText = "400 Easy Choice"; coolDownDist = 400; }
-    if (selectedDistance == 1500) { coolDownText = "100 Easy Choice"; coolDownDist = 100; }
+function formatClock(totalSeconds) {
+    const sec = Math.max(5, Math.round(totalSeconds));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    if (m === 0) return `:${s.toString().padStart(2, "0")}`;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+}
 
-    // 4. Calculate Total Distance
-    const totalDistance = selectedWarmupObj.dist + selectedMainSetObj.dist + coolDownDist;
+function formatInputTime(totalSeconds) {
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+}
 
-    // Motivational Quotes
-    const quotes = [
-        "\"The water is your friend... you don't have to fight with water, just share the same spirit as the water, and it will help you move.\" – Alexander Popov",
-        "\"Success isn't final, failure isn't fatal, it's the courage to continue that counts.\" – Winston Churchill",
-        "\"If you want to be the best, you have to do things that other people aren't willing to do.\" – Michael Phelps",
-        "\"Hard work beats talent when talent doesn't work hard.\" – Tim Notke",
-        "\"The only place success comes before work is in the dictionary.\" – Vidal Sassoon",
-        "\"Don't count the laps. Make the laps count.\" – Anonymous",
-        "\"Pain is temporary. Quitting lasts forever.\" – Lance Armstrong",
-        "\"You can't put a limit on anything. The more you dream, the farther you get.\" – Michael Phelps",
-        "\"It's not who's the best. It's who wants it the most.\" – Anonymous",
-        "\"Just keep swimming.\" – Dory",
-        "\"I try to make the good days great and take something positive from the days I’m not feeling good.\" – Katie Ledecky",
-        "\"I don't worry about the end result. I worry about the process.\" – Caeleb Dressel",
-        "\"Life moves pretty fast. If you don't stop and look around once in a while, you could miss it.\" – Ferris Bueller",
-        "\"We are what we repeatedly do. Excellence, then, is not an act, but a habit.\" – Aristotle",
-        "\"Believe you can and you're halfway there.\" – Theodore Roosevelt",
-        "\"It does not matter how slowly you go as long as you do not stop.\" – Confucius",
-        "\"You miss 100% of the shots you don't take.\" – Wayne Gretzky",
-        "\"The only way to do great work is to love what you do.\" – Steve Jobs",
-        "\"Have fun, because that's what life is all about.\" – Ryan Lochte",
-        "\"I think goals should never be easy, they should force you to work, even if they are uncomfortable at the time.\" – Michael Phelps",
-        "\"If it is important to you, you will find a way. If not, you’ll find an excuse.\" – Ryan Blair",
-        "\"Strength does not come from winning. Your struggles develop your strengths.\" – Arnold Schwarzenegger",
-        "\"There is no substitute for hard work.\" – Thomas Edison",
-        "\"Don't watch the clock; do what it does. Keep going.\" – Sam Levenson",
-        "\"I'm not superstitious, but I am a little stitious.\" – Michael Scott",
-        "\"People say nothing is impossible, but I do nothing every day.\" – Winnie the Pooh",
-        "\"Doing nothing is very hard to do. You never know when you're finished.\" – Leslie Nielsen",
-        "\"I always wanted to be somebody, but now I realize I should have been more specific.\" – Lily Tomlin",
-        "\"I walk around like everything’s fine, but deep down, inside my shoe, my sock is sliding off.\" – Anonymous",
-        "\"Don't take life too seriously. You will never get out of it alive.\" – Elbert Hubbard"
+function roundUp5(sec) {
+    return Math.ceil(sec / 5) * 5;
+}
+
+/**
+ * Pace-zone interval calculator.
+ * baseSec = swimmer's steady 100 Free swim time in seconds.
+ */
+function calcInterval(baseSec, dist, zone = "cruise") {
+    if (zone === "usrpt") return "Rest :20";
+
+    if (!baseSec) {
+        const restMap = {
+            easy: "Rest :15",
+            cruise: "Rest :15",
+            threshold: "Rest :10",
+            stroke: "Rest :20",
+            kick: "Rest :15",
+            sprint: "Rest :30",
+            broken: "Rest :10"
+        };
+        return restMap[zone] || "Rest :15";
+    }
+
+    const mult = dist / 100;
+    let sendOff = 0;
+
+    switch (zone) {
+        case "threshold":
+            sendOff = roundUp5((baseSec + 5) * mult);
+            break;
+        case "cruise":
+            sendOff = roundUp5((baseSec + 10) * mult);
+            break;
+        case "easy":
+            sendOff = roundUp5((baseSec + 15) * mult);
+            break;
+        case "stroke":
+            sendOff = roundUp5((baseSec * 1.15 + 10) * mult);
+            break;
+        case "kick":
+            sendOff = roundUp5((baseSec * 1.35 + 10) * mult);
+            break;
+        case "sprint":
+            sendOff = roundUp5(baseSec * mult * 0.92 + Math.max(20, dist * 0.35));
+            break;
+        case "broken":
+            return "Rest :10";
+        default:
+            sendOff = roundUp5((baseSec + 10) * mult);
+    }
+
+    return `@ ${formatClock(sendOff)}`;
+}
+
+function getMoodLabel(dist) {
+    if (dist <= 1000) return "In-n-Out";
+    if (dist <= 2000) return "Lunch Break";
+    if (dist <= 3000) return "I have an hour";
+    if (dist <= 4500) return "Long Session";
+    return "Channel Prep / No Life";
+}
+
+function estimateMinutes(distance, baseSec, spice) {
+    const effectiveBase = baseSec || 105; // ~1:45/100 default estimate
+    const per100Buffer = spice === "mild" ? 14 : spice === "medium" ? 20 : 18;
+    const swimSec = (distance / 100) * (effectiveBase + per100Buffer);
+    const transitionSec = 150; // short breaks between 4 blocks
+    return Math.max(15, Math.round((swimSec + transitionSec) / 60));
+}
+
+function allocateBudgets(target) {
+    const cooldown = target <= 1500 ? 100 : target <= 3000 ? 200 : target <= 4500 ? 300 : 400;
+    const warmup = Math.max(200, Math.min(800, Math.round((target * 0.16) / 100) * 100));
+    const preset = Math.max(200, Math.min(1000, Math.round((target * 0.16) / 100) * 100));
+    const main = Math.max(400, target - warmup - preset - cooldown);
+    return { warmup, preset, main, cooldown };
+}
+
+/* =========================================================
+   Procedural Template Library (4-Part Coached Engine)
+   ========================================================= */
+function hasGear(reqs = []) {
+    return reqs.every(g => state.gear[g]);
+}
+
+function pickTemplate(pool, excludeId = null) {
+    let eligible = pool.filter(t =>
+        hasGear(t.requires) &&
+        (!t.spices || t.spices.includes(state.spice))
+    );
+
+    // Fallback if strict spice filter had no gear-compatible match
+    if (eligible.length === 0) {
+        eligible = pool.filter(t => hasGear(t.requires));
+    }
+
+    // Prefer templates tagged for the selected focus
+    if (state.focus !== "balanced") {
+        const focusMatches = eligible.filter(t => t.focuses && t.focuses.includes(state.focus));
+        if (focusMatches.length > 0) {
+            eligible = focusMatches;
+        }
+    }
+
+    // Avoid repeating the same template on reroll
+    if (excludeId && eligible.length > 1) {
+        const filtered = eligible.filter(t => t.id !== excludeId);
+        if (filtered.length > 0) eligible = filtered;
+    }
+
+    return eligible[Math.floor(Math.random() * eligible.length)];
+}
+
+function line(text, interval, cue, dist) {
+    return { text, interval, cue, dist, done: false };
+}
+
+/* ---------- WARMUP TEMPLATES ---------- */
+const WARMUP_TEMPLATES = [
+    {
+        id: "wu-continuous-bilateral",
+        title: "Relaxed Groove",
+        requires: [],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            return {
+                lines: [
+                    line(`${budget} Free Continuous`, "Easy", "Breathe 3/5 by 50; long, unhurried catch", budget)
+                ]
+            };
+        }
+    },
+    {
+        id: "wu-swim-pull",
+        title: "Swim & Pull Opener",
+        requires: ["buoy"],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            const swim = Math.round((budget * 0.5) / 100) * 100;
+            const pull = budget - swim;
+            return {
+                lines: [
+                    line(`${swim} Free Easy`, "Easy", "Shake out shoulders, steady exhale", swim),
+                    line(`${pull} Pull w/ Buoy`, "Easy", "High elbow catch, hips high", pull)
+                ]
+            };
+        }
+    },
+    {
+        id: "wu-100s-build",
+        title: "Progressive 100s",
+        requires: [],
+        focuses: ["balanced", "speed", "endurance"],
+        build(budget, base) {
+            const reps = Math.max(2, Math.round(budget / 100));
+            return {
+                lines: [
+                    line(`${reps} x 100 Free`, calcInterval(base, 100, "easy"), "Build effort from 60% to 75% across the set", reps * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "wu-skps",
+        title: "Classic Swim / Kick / Pull",
+        requires: ["buoy", "board"],
+        focuses: ["balanced", "technique"],
+        build(budget, base) {
+            const part = Math.max(100, Math.floor(budget / 3 / 50) * 50);
+            const first = budget - part * 2;
+            return {
+                lines: [
+                    line(`${first} Free Swim`, "Easy", "Long streamline off every wall", first),
+                    line(`${part} Kick w/ Board`, "Easy", "Steady tempo from the hips", part),
+                    line(`${part} Pull w/ Buoy`, "Easy", "Bilateral breathing every 3 strokes", part)
+                ]
+            };
+        }
+    },
+    {
+        id: "wu-im-mix",
+        title: "Stroke & IM Awakening",
+        requires: [],
+        spices: ["medium", "spicy"],
+        focuses: ["balanced", "technique", "speed"],
+        build(budget, base) {
+            const free = Math.max(100, Math.round((budget * 0.5) / 100) * 100);
+            const rem = budget - free;
+            const reps = Math.max(1, Math.round(rem / 100));
+            return {
+                lines: [
+                    line(`${free} Free Easy`, "Easy", "Relaxed stroke length", free),
+                    line(`${reps} x 100 IM (Drill / Swim by 25)`, calcInterval(base, 100, "stroke"), "Smooth transitions on every turn", reps * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "wu-ow-sighting",
+        title: "Open-Water Sighting Opener",
+        requires: [],
+        focuses: ["openwater", "endurance"],
+        build(budget, base) {
+            const half = Math.round((budget / 2) / 50) * 50;
+            const rest = budget - half;
+            return {
+                lines: [
+                    line(`${half} Free Easy`, "Easy", "Settle into rhythmic bilateral breathing", half),
+                    line(`${rest} Free w/ Sighting`, "Easy", "Alligator-eye sight 2x per length without dropping hips", rest)
+                ]
+            };
+        }
+    },
+    {
+        id: "wu-fins-glide",
+        title: "Fins Streamline Warmup",
+        requires: ["fins"],
+        focuses: ["balanced", "speed", "technique"],
+        build(budget, base) {
+            const swim = Math.max(100, Math.round((budget * 0.5) / 100) * 100);
+            const rem = budget - swim;
+            const reps = Math.max(2, Math.round(rem / 50));
+            return {
+                lines: [
+                    line(`${swim} Free Easy (No Fins)`, "Easy", "Find your water feel first", swim),
+                    line(`${reps} x 50 w/ Fins (25 Kick / 25 Swim)`, calcInterval(base, 50, "easy"), "Tight streamlines, 4 dolphin kicks off each wall", reps * 50)
+                ]
+            };
+        }
+    }
+];
+
+/* ---------- PRE-SET TEMPLATES ---------- */
+const PRESET_TEMPLATES = [
+    {
+        id: "pre-drills-50s",
+        title: "Catch Mechanics Primer",
+        requires: [],
+        focuses: ["balanced", "technique", "endurance"],
+        build(budget, base) {
+            const reps = Math.max(4, Math.round(budget / 50));
+            return {
+                lines: [
+                    line(`${reps} x 50 Free Drill / Swim by 25`, calcInterval(base, 50, "easy"), "Rotate: Catch-Up, Fingertip Drag, Fist Drill, 6-Kick Switch", reps * 50)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-descend-50s",
+        title: "Heart-Rate Primer",
+        requires: [],
+        focuses: ["balanced", "speed"],
+        build(budget, base) {
+            const reps = Math.max(4, Math.round(budget / 50));
+            const groupSize = reps >= 8 ? 4 : reps;
+            return {
+                lines: [
+                    line(`${reps} x 50 Free (Descend 1–${groupSize})`, calcInterval(base, 50, "cruise"), "Start smooth, finish #4 at crisp race tempo", reps * 50)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-pull-paddles",
+        title: "Pull & Paddle Catch Builder",
+        requires: ["buoy", "paddles"],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            const reps = Math.max(2, Math.round(budget / 100));
+            return {
+                lines: [
+                    line(`${reps} x 100 Pull w/ Buoy & Paddles`, calcInterval(base, 100, "cruise"), "Keep wrists neutral; pull straight back past the hip", reps * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-buoy-breath",
+        title: "Bilateral Breathing Pull",
+        requires: ["buoy"],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            const reps = Math.max(2, Math.round(budget / 100));
+            return {
+                lines: [
+                    line(`${reps} x 100 Pull w/ Buoy`, calcInterval(base, 100, "easy"), "Breathing pattern 3/5/3/5 by 25 — stay calm on the 5s", reps * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-kick-swim-75",
+        title: "Kick-to-Swim Activation",
+        requires: [],
+        focuses: ["balanced", "technique", "speed"],
+        build(budget, base) {
+            const reps = Math.max(3, Math.round(budget / 75));
+            return {
+                lines: [
+                    line(`${reps} x 75 (25 Streamline Kick / 50 Build Swim)`, calcInterval(base, 75, "easy"), "Carry your kick rhythm directly into the swim", reps * 75)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-board-kick",
+        title: "Kick Engine Activation",
+        requires: ["board"],
+        focuses: ["balanced", "speed", "technique"],
+        build(budget, base) {
+            const reps = Math.max(4, Math.round(budget / 50));
+            return {
+                lines: [
+                    line(`${reps} x 50 Kick w/ Board`, calcInterval(base, 50, "kick"), "Odd: steady aerobic · Even: fast last 25", reps * 50)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-fins-breakouts",
+        title: "Underwater & Breakout Speed",
+        requires: ["fins"],
+        spices: ["medium", "spicy"],
+        focuses: ["speed", "technique", "balanced"],
+        build(budget, base) {
+            const reps = Math.max(4, Math.round(budget / 50));
+            return {
+                lines: [
+                    line(`${reps} x 50 w/ Fins (Fast Breakout to Mid-Pool)`, calcInterval(base, 50, "sprint"), "Explosive dolphin kicks off the wall, easy last 25", reps * 50)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-stroke-75s",
+        title: "IM Stroke Prep",
+        requires: [],
+        spices: ["medium", "spicy"],
+        focuses: ["technique", "balanced"],
+        build(budget, base) {
+            const reps = Math.max(3, Math.round(budget / 75));
+            return {
+                lines: [
+                    line(`${reps} x 75 IM Order (25 Drill / 25 Swim / 25 Free)`, calcInterval(base, 75, "stroke"), "Cycle through Fly, Back, and Breaststroke", reps * 75)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-ow-tarzan",
+        title: "Open-Water Sighting & Turns",
+        requires: [],
+        focuses: ["openwater"],
+        build(budget, base) {
+            const reps = Math.max(4, Math.round(budget / 50));
+            return {
+                lines: [
+                    line(`${reps} x 50 (15m Head-Up Tarzan / Finish Smooth Free)`, calcInterval(base, 50, "cruise"), "Quick high-turnover cadence during head-up sighting", reps * 50)
+                ]
+            };
+        }
+    },
+    {
+        id: "pre-scull-feel",
+        title: "Front Scull & DPS",
+        requires: [],
+        focuses: ["technique", "balanced"],
+        build(budget, base) {
+            const reps = Math.max(4, Math.round(budget / 50));
+            return {
+                lines: [
+                    line(`${reps} x 50 (25 Front Scull / 25 Long Free)`, calcInterval(base, 50, "easy"), "Feel pressure on palms & forearms; minimize stroke count", reps * 50)
+                ]
+            };
+        }
+    }
+];
+
+/* ---------- MAIN SET TEMPLATES ---------- */
+function buildPyramidSteps(budget) {
+    // Choose cleanest symmetric pyramid peak for the given budget
+    if (budget <= 700) return [50, 100, 200, 100, 50]; // 500
+    if (budget <= 1100) return [100, 200, 300, 200, 100]; // 900
+    if (budget <= 1400) return [100, 200, 300, 300, 200, 100]; // 1200
+    if (budget <= 2100) return [100, 200, 300, 400, 300, 200, 100]; // 1600
+    if (budget <= 3000) return [100, 200, 300, 400, 500, 400, 300, 200, 100]; // 2500
+    return [100, 200, 300, 400, 500, 600, 500, 400, 300, 200, 100]; // 3600
+}
+
+const MAIN_TEMPLATES = [
+    /* --- MILD (FREESTYLE FOCUS) --- */
+    {
+        id: "main-mild-cruise-200s",
+        title: "Aerobic Cruise 200s",
+        spices: ["mild"],
+        requires: [],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            const repDist = budget >= 1000 ? 200 : 100;
+            const reps = Math.max(3, Math.round(budget / repDist));
+            return {
+                lines: [
+                    line(`${reps} x ${repDist} Free Cruise`, calcInterval(base, repDist, "cruise"), "Hold metronome splits — aim for identical times from #1 to the finish", reps * repDist)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-mild-pyramid",
+        title: "Freestyle Pyramid",
+        spices: ["mild", "medium"],
+        requires: [],
+        focuses: ["balanced", "endurance"],
+        build(budget, base) {
+            const steps = buildPyramidSteps(budget);
+            const pyrDist = steps.reduce((a, b) => a + b, 0);
+            const lines = [
+                line(`Pyramid Free: ${steps.join(" · ")}`, `${calcInterval(base, 100, "cruise")} /100`, "Build smoothly up the pyramid; negative-split the way back down", pyrDist)
+            ];
+            const rem = budget - pyrDist;
+            if (rem >= 200) {
+                const finReps = Math.round(rem / 100);
+                lines.push(line(`${finReps} x 100 Free Strong Finish`, calcInterval(base, 100, "threshold"), "Fastest 100s of the day with crisp turns", finReps * 100));
+            }
+            return { lines };
+        }
+    },
+    {
+        id: "main-mild-swim-pull-rounds",
+        title: "Swim / Pull Rhythm Rounds",
+        spices: ["mild"],
+        requires: ["buoy"],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            const block = budget >= 1500 ? 500 : 300;
+            const rounds = Math.max(1, Math.round(budget / block));
+            if (block === 500) {
+                return {
+                    lines: [
+                        line(`${rounds} Rounds of:`, "Continuous flow", "Rest :20 between rounds", 0),
+                        line(`  • 200 Free Cruise`, calcInterval(base, 200, "cruise"), "Relaxed aerobic pace", rounds * 200),
+                        line(`  • 200 Pull w/ Buoy`, calcInterval(base, 200, "easy"), "Long reach, breathe every 3", rounds * 200),
+                        line(`  • 100 Free Strong`, calcInterval(base, 100, "threshold"), "Pick up tempo on the final 100", rounds * 100)
+                    ]
+                };
+            }
+            return {
+                lines: [
+                    line(`${rounds} Rounds of:`, "Continuous flow", "Rest :15 between rounds", 0),
+                    line(`  • 150 Free Cruise`, calcInterval(base, 150, "cruise"), "Smooth rhythmic breathing", rounds * 150),
+                    line(`  • 150 Pull w/ Buoy`, calcInterval(base, 150, "easy"), "Anchor the catch early", rounds * 150)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-mild-desc-ladder",
+        title: "Descending Distance Ladder",
+        spices: ["mild", "medium"],
+        requires: [],
+        focuses: ["balanced", "endurance", "speed"],
+        build(budget, base) {
+            const useBig = budget >= 1800;
+            const roundDist = useBig ? 1000 : 600;
+            const rounds = Math.max(1, Math.round(budget / roundDist));
+            if (useBig) {
+                return {
+                    lines: [
+                        line(`${rounds} Round${rounds > 1 ? "s" : ""} — Get Faster as Distance Drops:`, "Rest :30 / round", "Shift gears down each rung", 0),
+                        line(`  • 1 x 400 Free Cruise`, calcInterval(base, 400, "cruise"), "Settle into steady rhythm", rounds * 400),
+                        line(`  • 1 x 300 Free Moderate`, calcInterval(base, 300, "cruise"), "Faster per-100 pace than the 400", rounds * 300),
+                        line(`  • 1 x 200 Free Strong`, calcInterval(base, 200, "threshold"), "Strong kick on the back half", rounds * 200),
+                        line(`  • 1 x 100 Free Fast`, calcInterval(base, 100, "threshold"), "Best effort of the round", rounds * 100)
+                    ]
+                };
+            }
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} — Get Faster as Distance Drops:`, "Rest :20 / round", "Drop per-100 pace on every swim", 0),
+                    line(`  • 1 x 300 Free Cruise`, calcInterval(base, 300, "cruise"), "Relaxed aerobic pace", rounds * 300),
+                    line(`  • 1 x 200 Free Strong`, calcInterval(base, 200, "threshold"), "Build through the middle 100", rounds * 200),
+                    line(`  • 1 x 100 Free Fast`, calcInterval(base, 100, "threshold"), "Fast turns, strong finish", rounds * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-mild-neg-split-blocks",
+        title: "Negative-Split Distance Blocks",
+        spices: ["mild"],
+        requires: [],
+        focuses: ["endurance", "openwater", "balanced"],
+        build(budget, base) {
+            const repDist = budget >= 2400 ? 400 : budget >= 1200 ? 300 : 200;
+            const reps = Math.max(2, Math.round(budget / repDist));
+            return {
+                lines: [
+                    line(`${reps} x ${repDist} Free (Negative Split)`, calcInterval(base, repDist, "cruise"), "Swim the second half 2–4 seconds faster than the first half", reps * repDist)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-mild-paddle-strength",
+        title: "Paddle & Buoy Aerobic Strength",
+        spices: ["mild", "medium"],
+        requires: ["buoy", "paddles"],
+        focuses: ["endurance", "openwater", "balanced"],
+        build(budget, base) {
+            const block = 500;
+            const rounds = Math.max(1, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :20 / round", "Build upper-body endurance without rushing turnover", 0),
+                    line(`  • 300 Pull w/ Buoy & Paddles`, calcInterval(base, 300, "cruise"), "Long, powerful catch; keep shoulders relaxed", rounds * 300),
+                    line(`  • 2 x 100 Free Swim (No Gear)`, calcInterval(base, 100, "threshold"), "Enjoy the light, snappy feel after taking paddles off", rounds * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-mild-ow-surge",
+        title: "Open-Water Cruise & Buoy Surges",
+        spices: ["mild", "medium"],
+        requires: [],
+        focuses: ["openwater", "endurance"],
+        build(budget, base) {
+            const block = budget >= 1500 ? 500 : 300;
+            const rounds = Math.max(1, Math.round(budget / block));
+            if (block === 500) {
+                return {
+                    lines: [
+                        line(`${rounds} Round${rounds > 1 ? "s" : ""} — Open-Water Pack Simulation:`, "Rest :20 / round", "Sight 2x per length on the cruise", 0),
+                        line(`  • 300 Free Sighting Cruise`, calcInterval(base, 300, "cruise"), "Steady bilateral breathing + clean sightings", rounds * 300),
+                        line(`  • 2 x 50 Buoy-Turn Surge`, calcInterval(base, 50, "threshold"), "Fast 10-stroke acceleration off each wall", rounds * 100),
+                        line(`  • 100 Free Active Recovery`, calcInterval(base, 100, "easy"), "Control your breathing while moving", rounds * 100)
+                    ]
+                };
+            }
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} — Sight & Surge:`, "Rest :15 / round", "Practice holding line & changing pace", 0),
+                    line(`  • 200 Free Sighting Cruise`, calcInterval(base, 200, "cruise"), "Sight every 6–8 strokes", rounds * 200),
+                    line(`  • 2 x 50 Surge Free`, calcInterval(base, 50, "threshold"), "Accelerate out of every turn", rounds * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-mild-speed-50s",
+        title: "Freestyle Speed & Cruise Mix",
+        spices: ["mild"],
+        requires: [],
+        focuses: ["speed"],
+        build(budget, base) {
+            const block = 400;
+            const rounds = Math.max(1, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :20 / round", "Crisp speed without losing stroke length", 0),
+                    line(`  • 4 x 50 Free Fast`, calcInterval(base, 50, "sprint"), "90% effort with full recovery", rounds * 200),
+                    line(`  • 200 Free Smooth Cruise`, calcInterval(base, 200, "easy"), "Flush legs and lock in long strokes", rounds * 200)
+                ]
+            };
+        }
+    },
+
+    /* --- MEDIUM (DRILLS, IM & STROKES) --- */
+    {
+        id: "main-med-im-rounds",
+        title: "IM & Freestyle Engine Rounds",
+        spices: ["medium"],
+        requires: [],
+        focuses: ["balanced", "technique", "endurance"],
+        build(budget, base) {
+            const block = budget >= 1200 ? 400 : 300;
+            const rounds = Math.max(2, Math.round(budget / block));
+            if (block === 400) {
+                return {
+                    lines: [
+                        line(`${rounds} Rounds of:`, "Rest :20 / round", "Balance stroke mechanics with aerobic free", 0),
+                        line(`  • 1 x 100 IM`, calcInterval(base, 100, "stroke"), "Smooth legal turns on every transition", rounds * 100),
+                        line(`  • 2 x 100 Free Cruise`, calcInterval(base, 100, "cruise"), "Hold consistent splits", rounds * 200),
+                        line(`  • 2 x 50 Choice Stroke Strong`, calcInterval(base, 50, "stroke"), "Pick Back, Breast, or Fly and hold form", rounds * 100)
+                    ]
+                };
+            }
+            return {
+                lines: [
+                    line(`${rounds} Rounds of:`, "Rest :15 / round", "Mix stroke rhythm with freestyle", 0),
+                    line(`  • 1 x 100 IM`, calcInterval(base, 100, "stroke"), "Clean strokes, controlled breath", rounds * 100),
+                    line(`  • 2 x 100 Free`, calcInterval(base, 100, "cruise"), "Descend #1 to #2", rounds * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-med-combo-200s",
+        title: "Stroke / Free Combo 200s",
+        spices: ["medium"],
+        requires: [],
+        focuses: ["balanced", "technique", "endurance"],
+        build(budget, base) {
+            const reps = Math.max(3, Math.round(budget / 200));
+            return {
+                lines: [
+                    line(`${reps} x 200 Combo (50 Non-Free / 150 Free)`, calcInterval(base, 200, "stroke"), "Rotate your opening 50 across Back, Breast, and Fly; cruise the 150 Free", reps * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-med-golf-100s",
+        title: "SWOLF / Stroke-Count Golf Set",
+        spices: ["medium", "mild"],
+        requires: [],
+        focuses: ["technique", "balanced"],
+        build(budget, base) {
+            const reps = Math.max(5, Math.round(budget / 100));
+            return {
+                lines: [
+                    line(`${reps} x 100 Free Golf`, calcInterval(base, 100, "cruise"), "Score = time (sec) + strokes per length. Try to lower your score each rep without sacrificing speed", reps * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-med-fins-rhythm",
+        title: "Fins Speed & Tempo Contrast",
+        spices: ["medium", "spicy"],
+        requires: ["fins"],
+        focuses: ["speed", "balanced", "technique"],
+        build(budget, base) {
+            const block = 400;
+            const rounds = Math.max(1, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :25 / round", "Transfer fast-fins body position to bare-foot swimming", 0),
+                    line(`  • 4 x 50 Fast Free / Stroke w/ Fins`, calcInterval(base, 50, "sprint"), "High hips, rapid kick, fast turns", rounds * 200),
+                    line(`  • 1 x 200 Smooth Free (Fins Off)`, calcInterval(base, 200, "cruise"), "Hold the exact same body line without fins", rounds * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-med-broken-200im",
+        title: "Broken IM + Free Negative Splits",
+        spices: ["medium"],
+        requires: [],
+        focuses: ["technique", "speed", "balanced"],
+        build(budget, base) {
+            const block = 400;
+            const rounds = Math.max(2, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Rounds of:`, "Rest :20 / round", "Sharp technique on the 50s, aerobic control on the 200", 0),
+                    line(`  • 4 x 50 IM Order (Fly / Back / Breast / Free)`, calcInterval(base, 50, "stroke"), "Hit each 50 with crisp race technique", rounds * 200),
+                    line(`  • 1 x 200 Free (Negative Split)`, calcInterval(base, 200, "cruise"), "Smooth first 100, strong second 100", rounds * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-med-im-pyramid",
+        title: "Stroke-Mix Ladder",
+        spices: ["medium"],
+        requires: [],
+        focuses: ["technique", "endurance"],
+        build(budget, base) {
+            const block = budget >= 1600 ? 800 : 400;
+            const rounds = Math.max(1, Math.round(budget / block));
+            if (block === 800) {
+                return {
+                    lines: [
+                        line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :30 / round", "Build versatility across all four strokes", 0),
+                        line(`  • 2 x 50 Fly (or 25 Fly / 25 Free)`, calcInterval(base, 50, "stroke"), "Low breath, strong two-beat kick", rounds * 100),
+                        line(`  • 2 x 100 Backstroke`, calcInterval(base, 100, "stroke"), "Steady head, count strokes from the flags", rounds * 200),
+                        line(`  • 2 x 100 Breaststroke`, calcInterval(base, 100, "stroke"), "Snap the kick, hold a brief streamline glide", rounds * 200),
+                        line(`  • 1 x 300 Freestyle Strong`, calcInterval(base, 300, "cruise"), "Open up the stride after stroke work", rounds * 300)
+                    ]
+                };
+            }
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :20 / round", "Touch every stroke cleanly", 0),
+                    line(`  • 1 x 100 Backstroke`, calcInterval(base, 100, "stroke"), "Rotate hips, crisp walls", rounds * 100),
+                    line(`  • 1 x 100 Breaststroke`, calcInterval(base, 100, "stroke"), "Long glide, high elbows", rounds * 100),
+                    line(`  • 1 x 200 Freestyle`, calcInterval(base, 200, "cruise"), "Smooth negative split", rounds * 200)
+                ]
+            };
+        }
+    },
+
+    /* --- SPICY (THRESHOLD, BROKEN SWIMS, USRPT, RACE PACE) --- */
+    {
+        id: "main-spicy-best-avg-100s",
+        title: "Best-Average Threshold 100s",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["balanced", "endurance", "openwater"],
+        build(budget, base) {
+            const totalReps = Math.max(5, Math.round(budget / 100));
+            if (totalReps <= 12) {
+                return {
+                    lines: [
+                        line(`${totalReps} x 100 Free (Best Average)`, calcInterval(base, 100, "threshold"), "Hold the fastest average time you can sustain from #1 to the last rep", totalReps * 100)
+                    ]
+                };
+            }
+            // Break large yardage into smart waves with active recovery
+            const waveSize = totalReps >= 24 ? 10 : 8;
+            const waves = Math.max(2, Math.floor(budget / ((waveSize + 1) * 100)));
+            const workReps = Math.max(6, Math.round((budget - waves * 100) / waves / 100));
+            return {
+                lines: [
+                    line(`${waves} Waves of:`, "Hold threshold pace", "Try to beat your wave-1 average on wave 2+", 0),
+                    line(`  • ${workReps} x 100 Free Threshold`, calcInterval(base, 100, "threshold"), "Strict pace control; no dying on the final two reps", waves * workReps * 100),
+                    line(`  • 1 x 100 Easy Active Recovery`, calcInterval(base, 100, "easy"), "Flush lactic acid before the next wave", waves * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-usrpt-50s",
+        title: "True USRPT 50s (200 Race Pace)",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["speed", "balanced"],
+        build(budget, base) {
+            const blockWork = budget >= 1600 ? 12 : Math.max(8, Math.round(budget / 50));
+            if (budget < 1200) {
+                return {
+                    lines: [
+                        line(`${blockWork} x 50 Best Stroke at 200 Race Pace`, calcInterval(base, 50, "usrpt"), "Strict :20 rest. Miss target pace once = skip 1 rep; miss twice = take 100 easy", blockWork * 50)
+                    ]
+                };
+            }
+            const rounds = Math.max(2, Math.round(budget / (blockWork * 50 + 200)));
+            return {
+                lines: [
+                    line(`${rounds} Blocks of USRPT:`, "Strict :20 rest", "True race-pace neuromuscular training", 0),
+                    line(`  • ${blockWork} x 50 at 200 Race Pace`, calcInterval(base, 50, "usrpt"), "Hit exact target split on every 50; skip a rep if you miss", rounds * blockWork * 50),
+                    line(`  • 200 Easy Choice Recovery`, calcInterval(base, 200, "easy"), "Full reset before the next USRPT block", rounds * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-broken-500s",
+        title: "Broken 500s (Threshold Speed)",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["endurance", "openwater", "balanced"],
+        build(budget, base) {
+            const rounds = Math.max(1, Math.round(budget / 600));
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} — Broken 500:`, "Add splits, subtract :40", "Simulate a fast 500 with brief wall resets", 0),
+                    line(`  • 5 x 100 Free Fast (Broken 500)`, calcInterval(base, 100, "broken"), "Strict :10 rest between each 100; go out controlled and hammer #4–#5", rounds * 500),
+                    line(`  • 1 x 100 Easy Choice`, calcInterval(base, 100, "easy"), "Shake out arms and check your net 500 time", rounds * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-threshold-200s",
+        title: "Descending Threshold 200s",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["endurance", "balanced", "openwater"],
+        build(budget, base) {
+            const reps = Math.max(3, Math.round(budget / 200));
+            const descGroup = Math.min(4, reps);
+            return {
+                lines: [
+                    line(`${reps} x 200 Free (Descend 1–${descGroup}, Hold Fast)`, calcInterval(base, 200, "threshold"), `Drop 2 seconds per 200 through #${descGroup}, then hold that ceiling pace`, reps * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-lactate-rounds",
+        title: "Sprint & Threshold Tolerance Rounds",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["speed", "balanced"],
+        build(budget, base) {
+            const block = 400;
+            const rounds = Math.max(2, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Rounds of:`, "Rest :30 / round", "Train speed under controlled fatigue", 0),
+                    line(`  • 2 x 50 All-Out Sprint (Choice)`, calcInterval(base, 50, "sprint"), "Explosive start, max velocity through the flags", rounds * 100),
+                    line(`  • 1 x 100 Easy Active Recovery`, calcInterval(base, 100, "easy"), "Long strokes, drop heart rate", rounds * 100),
+                    line(`  • 1 x 200 Free Threshold`, calcInterval(base, 200, "threshold"), "Hold crisp form on tired legs", rounds * 200)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-power-im",
+        title: "Power IM & Fast Free",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["technique", "balanced", "speed"],
+        build(budget, base) {
+            const block = 500;
+            const rounds = Math.max(1, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :30 / round", "High-output IM conditioning", 0),
+                    line(`  • 1 x 200 IM Strong`, calcInterval(base, 200, "stroke"), "Attack the back-to-breast turn and hold the free leg", rounds * 200),
+                    line(`  • 4 x 50 Fast Free or Best Stroke`, calcInterval(base, 50, "sprint"), "Fast tempo, strong underwaters", rounds * 200),
+                    line(`  • 1 x 100 Easy Choice`, calcInterval(base, 100, "easy"), "Reset before the next round", rounds * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-ow-race-sim",
+        title: "Open-Water Race Pace & Surges",
+        spices: ["spicy"],
+        requires: [],
+        focuses: ["openwater", "endurance"],
+        build(budget, base) {
+            const block = 600;
+            const rounds = Math.max(1, Math.round(budget / block));
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} — Race Simulation:`, "Rest :25 / round", "Simulate breakaways and settling back into threshold", 0),
+                    line(`  • 1 x 300 Free Race Pace w/ Sighting`, calcInterval(base, 300, "threshold"), "Sight 2x per length without breaking stroke rhythm", rounds * 300),
+                    line(`  • 4 x 50 Breakaway Surge`, calcInterval(base, 50, "threshold"), "Fast first 15m off the wall, settle into strong cruise", rounds * 200),
+                    line(`  • 1 x 100 Easy Recovery`, calcInterval(base, 100, "easy"), "Smooth bilateral breathing", rounds * 100)
+                ]
+            };
+        }
+    },
+    {
+        id: "main-spicy-paddle-threshold",
+        title: "Pull/Paddle Threshold Crusher",
+        spices: ["spicy"],
+        requires: ["buoy", "paddles"],
+        focuses: ["endurance", "openwater", "speed"],
+        build(budget, base) {
+            const block = budget >= 1400 ? 700 : 500;
+            const rounds = Math.max(1, Math.round(budget / block));
+            const pullDist = block === 700 ? 300 : 200;
+            const freeReps = block === 700 ? 4 : 3;
+            return {
+                lines: [
+                    line(`${rounds} Round${rounds > 1 ? "s" : ""} of:`, "Rest :25 / round", "Heavy pull strength straight into fast freestyle", 0),
+                    line(`  • ${pullDist} Pull w/ Buoy & Paddles (Strong)`, calcInterval(base, pullDist, "threshold"), "High-elbow power, steady cadence", rounds * pullDist),
+                    line(`  • ${freeReps} x 100 Free Threshold (No Gear)`, calcInterval(base, 100, "threshold"), "Convert that paddle power into fast, snappy turnover", rounds * freeReps * 100)
+                ]
+            };
+        }
+    }
+];
+
+/* ---------- COOLDOWN TEMPLATES ---------- */
+const COOLDOWN_TEMPLATES = [
+    {
+        id: "cd-easy-choice",
+        title: "Relaxed Flush",
+        requires: [],
+        build(budget) {
+            return {
+                lines: [
+                    line(`${budget} Easy Choice`, "No clock", "Slow your heart rate; long, quiet strokes", budget)
+                ]
+            };
+        }
+    },
+    {
+        id: "cd-free-back",
+        title: "Free / Double-Arm Back Mix",
+        requires: [],
+        build(budget) {
+            if (budget <= 100) {
+                return {
+                    lines: [
+                        line(`100 Easy (50 Free / 50 Double-Arm Back)`, "No clock", "Open up chest and shoulders", 100)
+                    ]
+                };
+            }
+            const half = Math.round((budget / 2) / 50) * 50;
+            const rem = budget - half;
+            return {
+                lines: [
+                    line(`${half} Easy Freestyle`, "No clock", "Silent hand entry, zero splash", half),
+                    line(`${rem} Easy Backstroke / Double-Arm Back`, "No clock", "Stretch out lats and shoulders", rem)
+                ]
+            };
+        }
+    },
+    {
+        id: "cd-50s-decompress",
+        title: "Decompression 50s",
+        requires: [],
+        build(budget) {
+            const reps = Math.max(2, Math.round(budget / 50));
+            return {
+                lines: [
+                    line(`${reps} x 50 Super Easy Choice`, "Rest :15", "Shake out arms at every wall; stretch long", reps * 50)
+                ]
+            };
+        }
+    },
+    {
+        id: "cd-pull-float",
+        title: "Easy Pull & Back",
+        requires: ["buoy"],
+        build(budget) {
+            if (budget <= 100) {
+                return {
+                    lines: [
+                        line(`100 Easy Pull w/ Buoy`, "No clock", "Let your legs relax and trail effortlessly", 100)
+                    ]
+                };
+            }
+            const half = Math.round((budget / 2) / 50) * 50;
+            const rem = budget - half;
+            return {
+                lines: [
+                    line(`${half} Easy Pull w/ Buoy`, "No clock", "Rest tired legs while flushing arms", half),
+                    line(`${rem} Easy Backstroke`, "No clock", "Deep breaths, relaxed kick", rem)
+                ]
+            };
+        }
+    }
+];
+
+/* =========================================================
+   Workout Generation & Reroll Engine
+   ========================================================= */
+function buildSection(sectionKey, budget, baseSec, excludeId = null) {
+    const pools = {
+        warmup: { pool: WARMUP_TEMPLATES, label: "Warmup", segClass: "seg-warmup" },
+        preset: { pool: PRESET_TEMPLATES, label: "Pre-Set", segClass: "seg-preset" },
+        main: { pool: MAIN_TEMPLATES, label: "Main Set", segClass: "seg-main" },
+        cooldown: { pool: COOLDOWN_TEMPLATES, label: "Cooldown", segClass: "seg-cooldown" }
+    };
+
+    const meta = pools[sectionKey];
+    const tpl = pickTemplate(meta.pool, excludeId);
+    const built = tpl.build(budget, baseSec);
+    const dist = built.lines.reduce((sum, l) => sum + (l.dist || 0), 0);
+
+    return {
+        key: sectionKey,
+        label: meta.label,
+        segClass: meta.segClass,
+        templateId: tpl.id,
+        title: tpl.title,
+        budget,
+        dist,
+        lines: built.lines
+    };
+}
+
+function generateWorkout(scrollIntoView = true) {
+    const parsed = parseTime(state.baseTimeStr);
+    const errorEl = document.getElementById("pace-error");
+
+    if (!parsed.valid) {
+        errorEl.textContent = "Enter pace as MM:SS (e.g., 1:30 between 0:40 and 5:00), or leave blank for rest intervals.";
+        errorEl.classList.remove("hidden");
+        return;
+    }
+    errorEl.classList.add("hidden");
+
+    const budgets = allocateBudgets(state.targetDistance);
+    const baseSec = parsed.seconds;
+
+    const sections = {
+        warmup: buildSection("warmup", budgets.warmup, baseSec),
+        preset: buildSection("preset", budgets.preset, baseSec),
+        main: buildSection("main", budgets.main, baseSec),
+        cooldown: buildSection("cooldown", budgets.cooldown, baseSec)
+    };
+
+    currentWorkout = {
+        date: new Date().toLocaleDateString(),
+        spice: state.spice,
+        focus: state.focus,
+        unit: state.unit,
+        baseSec,
+        baseTimeStr: baseSec ? formatInputTime(baseSec) : null,
+        quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
+        sections
+    };
+
+    renderWorkout();
+    document.getElementById("workout-display").classList.remove("hidden");
+
+    if (scrollIntoView && window.innerWidth <= 920) {
+        document.getElementById("workout-display").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+}
+
+function rerollSection(sectionKey) {
+    if (!currentWorkout) return;
+    const prev = currentWorkout.sections[sectionKey];
+    currentWorkout.sections[sectionKey] = buildSection(
+        sectionKey,
+        prev.budget,
+        currentWorkout.baseSec,
+        prev.templateId
+    );
+    renderWorkout();
+    showToast(`Swapped ${prev.label} block!`);
+}
+
+function getWorkoutTotals(workout) {
+    const order = ["warmup", "preset", "main", "cooldown"];
+    let totalDist = 0;
+    let totalLines = 0;
+    let doneLines = 0;
+
+    order.forEach(k => {
+        const sec = workout.sections[k];
+        totalDist += sec.dist;
+        sec.lines.forEach(l => {
+            totalLines++;
+            if (l.done) doneLines++;
+        });
+    });
+
+    const estMins = estimateMinutes(totalDist, workout.baseSec, workout.spice);
+    return { totalDist, totalLines, doneLines, estMins };
+}
+
+/* =========================================================
+   Rendering
+   ========================================================= */
+function focusLabel(f) {
+    const map = {
+        balanced: "Balanced",
+        endurance: "Endurance",
+        speed: "Speed & Power",
+        technique: "Technique / IM",
+        openwater: "Open Water"
+    };
+    return map[f] || "Balanced";
+}
+
+function renderWorkout() {
+    if (!currentWorkout) return;
+
+    const { totalDist, totalLines, doneLines, estMins } = getWorkoutTotals(currentWorkout);
+
+    // Badges & Header Summary
+    document.getElementById("spice-badge").textContent = currentWorkout.spice.toUpperCase();
+    document.getElementById("focus-badge").textContent = focusLabel(currentWorkout.focus);
+    document.getElementById("progress-pill").textContent = `${doneLines} / ${totalLines} done`;
+    document.getElementById("total-dist-badge").textContent = formatDistance(totalDist);
+    document.getElementById("est-time-badge").textContent = `~${estMins} min`;
+    document.getElementById("pace-summary-badge").textContent = currentWorkout.baseTimeStr
+        ? `Base ${currentWorkout.baseTimeStr}/100`
+        : "Rest Intervals";
+
+    // Pool Deck Topbar Sync
+    document.getElementById("deck-dist-readout").textContent = formatDistance(totalDist);
+    document.getElementById("deck-progress-readout").textContent = `${doneLines}/${totalLines} done`;
+
+    // Breakdown Bar & Legend
+    const order = ["warmup", "preset", "main", "cooldown"];
+    const barEl = document.getElementById("breakdown-bar");
+    const legendEl = document.getElementById("breakdown-legend");
+    barEl.innerHTML = "";
+    legendEl.innerHTML = "";
+
+    order.forEach(key => {
+        const sec = currentWorkout.sections[key];
+        const pct = totalDist > 0 ? Math.round((sec.dist / totalDist) * 100) : 0;
+
+        const seg = document.createElement("div");
+        seg.className = `breakdown-seg ${sec.segClass}`;
+        seg.style.width = `${pct}%`;
+        seg.title = `${sec.label}: ${formatDistance(sec.dist)} (${pct}%)`;
+        barEl.appendChild(seg);
+
+        const item = document.createElement("span");
+        item.className = "legend-item";
+        item.innerHTML = `<span class="legend-dot ${sec.segClass}"></span>${sec.label} ${pct}%`;
+        legendEl.appendChild(item);
+    });
+
+    // Section Cards
+    const sectionsEl = document.getElementById("workout-sections");
+    sectionsEl.innerHTML = "";
+
+    order.forEach(key => {
+        const sec = currentWorkout.sections[key];
+        const card = document.createElement("article");
+        card.className = "section-card";
+
+        const head = document.createElement("div");
+        head.className = "section-card-head";
+        head.innerHTML = `
+            <div class="section-title-group">
+                <span class="section-accent-bar ${sec.segClass}" aria-hidden="true"></span>
+                <span class="section-label">${sec.label}</span>
+                <span class="section-subtitle">${sec.title}</span>
+            </div>
+            <div class="section-right">
+                <span class="section-dist-pill">${formatDistance(sec.dist)}</span>
+                <button type="button" class="reroll-btn" data-reroll="${key}" aria-label="Reroll ${sec.label}">↻ Reroll</button>
+            </div>
+        `;
+
+        const ul = document.createElement("ul");
+        ul.className = "section-lines";
+
+        sec.lines.forEach((item, idx) => {
+            const li = document.createElement("li");
+            li.className = `set-line${item.done ? " done" : ""}`;
+            li.setAttribute("role", "checkbox");
+            li.setAttribute("aria-checked", String(item.done));
+            li.setAttribute("tabindex", "0");
+
+            const toggleDone = () => {
+                item.done = !item.done;
+                renderWorkout();
+            };
+
+            li.addEventListener("click", toggleDone);
+            li.addEventListener("keydown", e => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleDone();
+                }
+            });
+
+            li.innerHTML = `
+                <span class="set-check" aria-hidden="true">✓</span>
+                <div class="set-body">
+                    <div class="set-top-row">
+                        <span class="set-main-text"></span>
+                        <span class="interval-badge"></span>
+                    </div>
+                    <div class="set-cue"></div>
+                </div>
+            `;
+
+            li.querySelector(".set-main-text").textContent = item.text;
+            li.querySelector(".interval-badge").textContent = item.interval;
+            li.querySelector(".set-cue").textContent = item.cue;
+
+            ul.appendChild(li);
+        });
+
+        card.appendChild(head);
+        card.appendChild(ul);
+        sectionsEl.appendChild(card);
+    });
+
+    // Attach reroll listeners
+    sectionsEl.querySelectorAll(".reroll-btn").forEach(btn => {
+        btn.addEventListener("click", () => rerollSection(btn.dataset.reroll));
+    });
+
+    // Footer quote
+    document.getElementById("workout-quote").textContent = currentWorkout.quote;
+}
+
+/* =========================================================
+   Copy Text & Ziploc-Ready Deck PDF Export
+   ========================================================= */
+function buildPlainTextWorkout() {
+    if (!currentWorkout) return "";
+    const { totalDist, estMins } = getWorkoutTotals(currentWorkout);
+    const lines = [
+        `SWIM PRACTICE — ${currentWorkout.date}`,
+        `${currentWorkout.spice.toUpperCase()} | ${focusLabel(currentWorkout.focus)} | ${formatDistance(totalDist)} (~${estMins} min)`,
+        currentWorkout.baseTimeStr ? `Base Pace: ${currentWorkout.baseTimeStr}/100` : `Intervals: Rest-based`,
+        `========================================`
     ];
-    const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
 
-    // Construct the display text
-    const date = new Date().toLocaleDateString();
-    const title = `${selectedIntensity.toUpperCase()}`;
-    
-    currentWorkoutText = `${randomQuote}\n\n`;
-    currentWorkoutText += `SWIM WORKOUT - ${date}\n`;
-    currentWorkoutText += `Type: ${title}\n`;
-    if (baseSeconds) currentWorkoutText += `Base Pace: ${timeInput}/100\n`;
-    currentWorkoutText += `----------------------------------------\n\n`;
-    
-    currentWorkoutText += `WARM UP:\n${selectedWarmupText}\n\n`;
-    currentWorkoutText += `MAIN SET (${selectedMainSetObj.dist} yds):\n${selectedMainSetText}\n\n`;
-    currentWorkoutText += `COOL DOWN:\n${coolDownText}\n\n`;
-    currentWorkoutText += `TOTAL DISTANCE: ${totalDistance} Yards`;
+    ["warmup", "preset", "main", "cooldown"].forEach(key => {
+        const sec = currentWorkout.sections[key];
+        lines.push("");
+        lines.push(`${sec.label.toUpperCase()} — ${sec.title} (${formatDistance(sec.dist)})`);
+        sec.lines.forEach(l => {
+            const check = l.done ? "[x]" : "[ ]";
+            lines.push(`${check} ${l.text}   ${l.interval}`);
+            if (l.cue) lines.push(`    -> ${l.cue}`);
+        });
+    });
 
-    // Update UI
-    document.getElementById('workout-content').innerText = currentWorkoutText;
-    document.getElementById('workout-stats').innerHTML = `<strong>Total Distance:</strong> ${totalDistance} Yards`;
-    document.getElementById('workout-display').classList.remove('hidden');
-    
-    // Scroll to result
-    document.getElementById('workout-display').scrollIntoView({ behavior: 'smooth' });
+    lines.push("");
+    lines.push(`TOTAL: ${formatDistance(totalDist)}`);
+    lines.push(currentWorkout.quote);
+    return lines.join("\n");
+}
+
+async function copyWorkoutText() {
+    if (!currentWorkout) return;
+    const text = buildPlainTextWorkout();
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast("Workout copied to clipboard!");
+    } catch {
+        // Fallback for older browsers / local file permissions
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast("Workout copied to clipboard!");
+    }
 }
 
 function downloadPDF() {
+    if (!currentWorkout || !window.jspdf) return;
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
-    
+    const doc = new jsPDF({ unit: "pt", format: "letter" });
+    const { totalDist, estMins } = getWorkoutTotals(currentWorkout);
+
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 42;
+    const contentW = pageW - margin * 2;
+
+    // Header Banner (High-contrast navy for wet/Ziploc legibility)
+    doc.setFillColor(11, 25, 44);
+    doc.roundedRect(margin, 32, contentW, 70, 8, 8, "F");
+
+    doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(20);
-    doc.setTextColor(0, 119, 190);
-    doc.text("Swim Workout", 20, 20);
-    
+    doc.text("SWIM DECK CARD", margin + 16, 62);
+
+    doc.setFontSize(11);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(12);
-    doc.setTextColor(0, 0, 0);
-    
-    const lines = currentWorkoutText.split('\n');
-    let y = 40;
-    
-    lines.forEach(line => {
-        if (line.includes("WARM UP") || line.includes("MAIN SET") || line.includes("COOL DOWN")) {
-            doc.setFont("helvetica", "bold");
-            y += 5;
-        } else {
-            doc.setFont("helvetica", "normal");
+    const subline = `${currentWorkout.date}  |  ${currentWorkout.spice.toUpperCase()}  |  ${focusLabel(currentWorkout.focus)}${currentWorkout.baseTimeStr ? `  |  Base ${currentWorkout.baseTimeStr}/100` : ""}`;
+    doc.text(subline, margin + 16, 84);
+
+    // Big Total Volume on right of banner
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+    doc.text(formatDistance(totalDist), pageW - margin - 16, 62, { align: "right" });
+    doc.setFontSize(11);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Est. ~${estMins} min`, pageW - margin - 16, 84, { align: "right" });
+
+    let y = 124;
+
+    const checkPageBreak = (needed) => {
+        if (y + needed > pageH - 64) {
+            doc.addPage();
+            y = 48;
         }
-        
-        // Handle long lines
-        const splitLines = doc.splitTextToSize(line, 170);
-        doc.text(splitLines, 20, y);
-        y += (7 * splitLines.length);
+    };
+
+    ["warmup", "preset", "main", "cooldown"].forEach(key => {
+        const sec = currentWorkout.sections[key];
+        checkPageBreak(70);
+
+        // Section Header Bar
+        doc.setFillColor(239, 246, 255);
+        doc.setDrawColor(147, 197, 253);
+        doc.roundedRect(margin, y, contentW, 26, 4, 4, "FD");
+
+        doc.setTextColor(15, 23, 42);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.text(`${sec.label.toUpperCase()}  —  ${sec.title}`, margin + 10, y + 17);
+        doc.text(formatDistance(sec.dist), pageW - margin - 10, y + 17, { align: "right" });
+        y += 38;
+
+        sec.lines.forEach(item => {
+            const cleanText = item.text.replace(/•/g, "-").replace(/—/g, "-");
+            const cleanCue = (item.cue || "").replace(/—/g, "-").replace(/·/g, "|");
+            const mainWrapped = doc.splitTextToSize(cleanText, contentW - 135);
+            const cueWrapped = cleanCue ? doc.splitTextToSize(cleanCue, contentW - 35) : [];
+            const rowHeight = mainWrapped.length * 16 + cueWrapped.length * 13 + 12;
+
+            checkPageBreak(rowHeight);
+
+            // Printable Checkbox
+            doc.setDrawColor(100, 116, 139);
+            doc.rect(margin + 6, y - 10, 11, 11);
+
+            // Set Text
+            doc.setTextColor(11, 25, 44);
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(12.5);
+            doc.text(mainWrapped, margin + 26, y);
+
+            // Interval Right-Aligned
+            doc.setFont("courier", "bold");
+            doc.setFontSize(11.5);
+            doc.setTextColor(29, 78, 216);
+            doc.text(item.interval, pageW - margin - 8, y, { align: "right" });
+
+            y += mainWrapped.length * 16;
+
+            if (cueWrapped.length > 0) {
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(10);
+                doc.setTextColor(71, 85, 105);
+                doc.text(cueWrapped, margin + 26, y - 1);
+                y += cueWrapped.length * 13;
+            }
+            y += 8;
+        });
+
+        y += 8;
     });
-    
-    doc.save('swim-workout.pdf');
+
+    // Footer Quote
+    const safeQuote = currentWorkout.quote.replace(/—/g, "-");
+    const quoteLines = doc.splitTextToSize(safeQuote, contentW);
+    const footerY = Math.max(y + 10, pageH - 46);
+    if (footerY < pageH - 18) {
+        doc.setDrawColor(203, 213, 225);
+        doc.line(margin, footerY - 12, pageW - margin, footerY - 12);
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(9.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(quoteLines, margin, footerY);
+    }
+
+    doc.save(`swim-practice-${totalDist}${state.unit}.pdf`);
+    showToast("Deck PDF downloaded!");
 }
 
-// Allow pressing "Enter" in the time input to generate the workout
-document.getElementById('base-time').addEventListener('keydown', function(event) {
-    if (event.key === 'Enter') {
-        generateWorkout();
+/* =========================================================
+   Pool Deck Mode & Screen Wake Lock API
+   ========================================================= */
+async function requestWakeLock() {
+    const badge = document.getElementById("wake-badge");
+    if (!("wakeLock" in navigator)) {
+        badge.classList.add("hidden");
+        return;
+    }
+    try {
+        wakeLockSentinel = await navigator.wakeLock.request("screen");
+        badge.classList.remove("hidden");
+        wakeLockSentinel.addEventListener("release", () => {
+            badge.classList.add("hidden");
+        });
+    } catch {
+        badge.classList.add("hidden");
+    }
+}
+
+async function releaseWakeLock() {
+    if (wakeLockSentinel) {
+        try {
+            await wakeLockSentinel.release();
+        } catch {
+            // Ignore release errors
+        }
+        wakeLockSentinel = null;
+    }
+    document.getElementById("wake-badge").classList.add("hidden");
+}
+
+function setDeckMode(active) {
+    isDeckMode = active;
+    document.body.classList.toggle("deck-mode", active);
+    document.getElementById("deck-topbar").classList.toggle("hidden", !active);
+
+    if (active) {
+        requestWakeLock();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        showToast("Pool Deck Mode ON — tap sets to check off");
+    } else {
+        releaseWakeLock();
+    }
+}
+
+// Re-acquire Wake Lock if swimmer switches apps and returns while in Deck Mode
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && isDeckMode) {
+        requestWakeLock();
     }
 });
+
+/* =========================================================
+   UI Sync, Preferences & Event Wiring
+   ========================================================= */
+let toastTimer = null;
+function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+}
+
+function savePrefs() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+        // Ignore storage quota / privacy mode errors
+    }
+}
+
+function loadPrefs() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (["mild", "medium", "spicy"].includes(parsed.spice)) state.spice = parsed.spice;
+        if (parsed.targetDistance >= 1000 && parsed.targetDistance <= 6000) state.targetDistance = parsed.targetDistance;
+        if (typeof parsed.baseTimeStr === "string") state.baseTimeStr = parsed.baseTimeStr;
+        if (["yd", "m"].includes(parsed.unit)) state.unit = parsed.unit;
+        if (["balanced", "endurance", "speed", "technique", "openwater"].includes(parsed.focus)) state.focus = parsed.focus;
+        if (parsed.gear && typeof parsed.gear === "object") {
+            state.gear = { ...state.gear, ...parsed.gear };
+        }
+    } catch {
+        // Fallback to defaults
+    }
+}
+
+function syncControlsUI() {
+    // Theme attribute
+    document.body.dataset.spice = state.spice;
+
+    // Units
+    document.querySelectorAll(".unit-btn").forEach(btn => {
+        const active = btn.dataset.unit === state.unit;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+    });
+
+    // Spice cards
+    document.querySelectorAll("#intensity-group .option-card").forEach(btn => {
+        const selected = btn.dataset.value === state.spice;
+        btn.classList.toggle("selected", selected);
+        btn.setAttribute("aria-pressed", String(selected));
+    });
+
+    // Distance slider & live estimate
+    const slider = document.getElementById("distance-slider");
+    slider.value = state.targetDistance;
+    const pct = ((state.targetDistance - 1000) / (6000 - 1000)) * 100;
+    document.documentElement.style.setProperty("--slider-pct", `${pct}%`);
+
+    document.getElementById("distance-value").textContent = formatDistance(state.targetDistance);
+    document.getElementById("distance-mood").textContent = getMoodLabel(state.targetDistance);
+
+    const parsed = parseTime(state.baseTimeStr);
+    const estMins = estimateMinutes(state.targetDistance, parsed.valid ? parsed.seconds : null, state.spice);
+    document.getElementById("time-estimate").textContent = `~${estMins} min`;
+
+    // Base pace input
+    const paceInput = document.getElementById("base-time");
+    if (document.activeElement !== paceInput) {
+        paceInput.value = state.baseTimeStr;
+    }
+
+    // Focus chips
+    document.querySelectorAll("#focus-group .chip").forEach(btn => {
+        const selected = btn.dataset.focus === state.focus;
+        btn.classList.toggle("selected", selected);
+        btn.setAttribute("aria-pressed", String(selected));
+    });
+
+    // Gear chips
+    document.querySelectorAll("#gear-group .gear-chip").forEach(btn => {
+        const selected = Boolean(state.gear[btn.dataset.gear]);
+        btn.classList.toggle("selected", selected);
+        btn.setAttribute("aria-pressed", String(selected));
+    });
+}
+
+function stepPace(deltaSec) {
+    const parsed = parseTime(state.baseTimeStr);
+    let sec = parsed.valid && parsed.seconds ? parsed.seconds : 90;
+    sec = Math.max(45, Math.min(240, sec + deltaSec));
+    state.baseTimeStr = formatInputTime(sec);
+    document.getElementById("base-time").value = state.baseTimeStr;
+    document.getElementById("pace-error").classList.add("hidden");
+    savePrefs();
+    syncControlsUI();
+}
+
+function init() {
+    loadPrefs();
+    syncControlsUI();
+
+    // Unit toggle
+    document.querySelectorAll(".unit-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            state.unit = btn.dataset.unit;
+            savePrefs();
+            syncControlsUI();
+            if (currentWorkout) {
+                currentWorkout.unit = state.unit;
+                renderWorkout();
+            }
+        });
+    });
+
+    // Spice selection
+    document.querySelectorAll("#intensity-group .option-card").forEach(btn => {
+        btn.addEventListener("click", () => {
+            state.spice = btn.dataset.value;
+            savePrefs();
+            syncControlsUI();
+        });
+    });
+
+    // Distance slider
+    document.getElementById("distance-slider").addEventListener("input", e => {
+        state.targetDistance = Number(e.target.value);
+        savePrefs();
+        syncControlsUI();
+    });
+
+    // Pace input & steppers
+    const paceInput = document.getElementById("base-time");
+    paceInput.addEventListener("input", e => {
+        state.baseTimeStr = e.target.value;
+        savePrefs();
+        syncControlsUI();
+    });
+    paceInput.addEventListener("keydown", e => {
+        if (e.key === "Enter") generateWorkout(true);
+    });
+    document.getElementById("pace-minus").addEventListener("click", () => stepPace(-5));
+    document.getElementById("pace-plus").addEventListener("click", () => stepPace(5));
+    document.getElementById("pace-clear").addEventListener("click", () => {
+        state.baseTimeStr = "";
+        paceInput.value = "";
+        document.getElementById("pace-error").classList.add("hidden");
+        savePrefs();
+        syncControlsUI();
+    });
+
+    // Focus chips
+    document.querySelectorAll("#focus-group .chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+            state.focus = btn.dataset.focus;
+            savePrefs();
+            syncControlsUI();
+        });
+    });
+
+    // Gear chips
+    document.querySelectorAll("#gear-group .gear-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const g = btn.dataset.gear;
+            state.gear[g] = !state.gear[g];
+            savePrefs();
+            syncControlsUI();
+        });
+    });
+
+    // Primary & workout action buttons
+    document.getElementById("generate-btn").addEventListener("click", () => generateWorkout(true));
+    document.getElementById("deck-mode-btn").addEventListener("click", () => setDeckMode(true));
+    document.getElementById("exit-deck-btn").addEventListener("click", () => setDeckMode(false));
+    document.getElementById("copy-btn").addEventListener("click", copyWorkoutText);
+    document.getElementById("pdf-btn").addEventListener("click", downloadPDF);
+
+    // Auto-generate an initial practice on load so the right panel is immediately alive
+    generateWorkout(false);
+}
+
+document.addEventListener("DOMContentLoaded", init);
